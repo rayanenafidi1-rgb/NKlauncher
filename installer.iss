@@ -1,6 +1,6 @@
 
 #define MyAppName "NKLauncher"
-#define MyAppVersion "2.5.0"
+#define MyAppVersion "2.9.0"
 #define MyAppExeName "NKLauncher.exe"
 
 [Setup]
