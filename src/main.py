@@ -11,6 +11,37 @@ import minecraft_launcher_lib as mc
 BASE = APP_DIR
 USER_DATA = os.path.join(os.path.expanduser("~"), ".local", "share", "naklauncher")
 GAME = os.path.expanduser("~/.minecraft")
+VERSION_CHOICES = ["1.21.11","1.21.10","1.21.8","1.21.5","1.21.4","1.21.1","1.20.6","1.20.4","1.20.1","1.19.4","1.18.2","1.17.1","1.16.5","1.15.2","1.14.4","1.12.2","1.8.9"]
+
+def instance_dir(version):
+    path = os.path.join(USER_DATA, "instances", version)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+def required_java(version):
+    p = tuple(int(x) for x in version.split("."))
+    if p[1] <= 16: return 8
+    if p[1] == 17: return 16
+    if p[1] in (18, 19): return 17
+    if p[1] == 20 and (len(p) < 3 or p[2] < 5): return 17
+    return 21
+
+def select_java(version):
+    needed = required_java(version)
+    found = {}
+    for name in ("java8","java-8","java17","java-17","java21","java-21","java"):
+        path = shutil.which(name)
+        if path:
+            result = subprocess.run([path,"-version"],capture_output=True,text=True)
+            match = re.search(r'version "(\\d+)(?:\\.(\\d+))?',result.stdout+result.stderr)
+            if match:
+                first, second = int(match.group(1)), int(match.group(2) or 0)
+                major = second if first == 1 else first
+                found[major] = path
+    valid = [v for v in found if v >= needed]
+    if not valid:
+        raise RuntimeError(f"Minecraft {version} requires Java {needed}. Detected: {sorted(found)}")
+    return found[min(valid)]
 BG = "#0b1018"
 PANEL = "#111a26"
 CARD = "#172434"
@@ -105,7 +136,7 @@ def home():
 
     tk.Label(form, text="VERSION", fg=MUTED,
              bg=PANEL).grid(row=0, column=1, sticky="w")
-    versions = ttk.Combobox(form, values=["1.21.1", "1.20.6", "1.20.4", "1.20.1", "1.19.4", "1.18.2", "1.17.1", "1.16.5", "1.12.2", "1.8.9"],
+    versions = ttk.Combobox(form, values=VERSION_CHOICES,
                                state="readonly", width=18)
     versions.set("1.21.1")
     versions.grid(row=1, column=1, ipady=7)
@@ -138,7 +169,8 @@ def home():
                         0, lambda: progress.config(value=v)),
                     "setMax": lambda v: None
                 }
-                java_path = shutil.which("java")
+                game_dir = instance_dir(ver)
+                java_path = select_java(ver)
                 if not java_path:
                     raise RuntimeError("Java is not installed. Install a Java runtime compatible with this Minecraft version.")
                 java_info = subprocess.run(
@@ -175,7 +207,7 @@ def home():
                         "OfflinePlayer:" + player
                     ).hex,
                     "token": "0",
-                    "gameDirectory": GAME,
+                    "gameDirectory": game_dir,
                     "executablePath": java_path,
                     "jvmArguments": ["-Xms256M", "-Xmx1536M"]
                 }
@@ -215,133 +247,115 @@ def home():
 
 def mods():
     clear()
-    heading("MODRINTH MOD CENTER", "Discover and install compatible Minecraft mods.")
+    heading("MODRINTH MOD CENTER", "Search compatible mods and install them into version-specific instances.")
     bar = tk.Frame(content, bg=BG)
-    bar.pack(fill="x", pady=(0, 12))
-
-    search_entry = tk.Entry(bar, bg=CARD, fg=WHITE, insertbackground=WHITE,
-                            relief="flat", font=("Arial", 12), width=30)
-    search_entry.pack(side="left", ipady=9, padx=(0, 8))
-    search_entry.insert(0, "Search Modrinth...")
-
-    version_box = ttk.Combobox(bar, state="readonly", width=11,
-        values=["1.21.1", "1.20.6", "1.20.4", "1.20.1", "1.19.4",
-                "1.18.2", "1.17.1", "1.16.5", "1.12.2", "1.8.9"])
-    version_box.set("1.21.1")
-    version_box.pack(side="left", padx=4)
-
-    loader_box = ttk.Combobox(bar, state="readonly", width=11,
-        values=["fabric", "forge", "neoforge", "quilt"])
-    loader_box.set("fabric")
-    loader_box.pack(side="left", padx=4)
-
+    bar.pack(fill="x", pady=8)
+    query = tk.Entry(bar, bg=CARD, fg=WHITE, insertbackground=WHITE, width=25)
+    query.pack(side="left", ipady=8, padx=4)
+    query.insert(0, "Search mods...")
+    version = ttk.Combobox(bar, values=VERSION_CHOICES, state="readonly", width=11)
+    version.set("1.21.1"); version.pack(side="left", padx=4)
+    loader = ttk.Combobox(bar, values=["fabric","forge","neoforge","quilt"], state="readonly", width=11)
+    loader.set("fabric"); loader.pack(side="left", padx=4)
     panel = tk.Frame(content, bg=PANEL, padx=8, pady=8)
     panel.pack(fill="both", expand=True)
-    table = ttk.Treeview(panel, columns=("name", "description"),
-                         show="headings", height=12)
+    table = ttk.Treeview(panel, columns=("name","description"), show="headings")
     table.heading("name", text="MOD")
     table.heading("description", text="DESCRIPTION")
-    table.column("name", width=190)
-    table.column("description", width=530)
-    scroll = ttk.Scrollbar(panel, orient="vertical", command=table.yview)
-    table.configure(yscrollcommand=scroll.set)
-    table.pack(side="left", fill="both", expand=True)
-    scroll.pack(side="right", fill="y")
-
-    status = tk.Label(content, text="Search Modrinth to find mods.",
-                      fg=MUTED, bg=BG, anchor="w")
-    status.pack(fill="x", pady=7)
-    results = {}
+    table.column("name", width=180)
+    table.column("description", width=500)
+    table.pack(fill="both", expand=True)
+    status = tk.Label(content, text="Search Modrinth.", bg=BG, fg=MUTED)
+    status.pack(anchor="w", pady=5)
+    hits_by_id = {}
 
     def search():
-        term = search_entry.get().strip()
-        if not term or term == "Search Modrinth...":
-            status.config(text="Enter a mod name first.")
+        term = query.get().strip()
+        if not term or term == "Search mods...":
+            status.config(text="Enter a mod name.")
             return
-        search_btn.config(state="disabled")
+        table.delete(*table.get_children()); hits_by_id.clear()
         status.config(text="Searching Modrinth...")
-        table.delete(*table.get_children())
-        results.clear()
-
-        def worker():
+        v, l = version.get(), loader.get()
+        def work():
             try:
-                hits = search_modrinth(term, version_box.get(), loader_box.get())
+                hits = search_modrinth(term, v, l)
                 def show():
                     for hit in hits:
-                        item = table.insert("", "end", values=(
-                            hit.get("title", "Unknown mod"),
-                            (hit.get("description") or "")[:180]))
-                        results[item] = hit
+                        item = table.insert("", "end", values=(hit.get("title","Mod"), (hit.get("description") or "")[:160]))
+                        hits_by_id[item] = hit
                     status.config(text=f"{len(hits)} compatible mods found.")
-                    if not hits:
-                        status.config(text="No matching mods. Try another version or loader.")
                 root.after(0, show)
-            except Exception as error:
-                root.after(0, lambda: status.config(text=f"Search failed: {error}"))
-            finally:
-                root.after(0, lambda: search_btn.config(state="normal"))
-
-        threading.Thread(target=worker, daemon=True).start()
+            except Exception as e:
+                root.after(0, lambda: status.config(text=f"Search failed: {e}"))
+        threading.Thread(target=work, daemon=True).start()
 
     def install():
         selected = table.selection()
-        if not selected or selected[0] not in results:
+        if not selected:
             status.config(text="Select a mod first.")
             return
-        hit = results[selected[0]]
-        install_btn.config(state="disabled")
-        status.config(text="Downloading " + hit.get("title", "mod") + "...")
-
-        def worker():
+        hit, v, l = hits_by_id[selected[0]], version.get(), loader.get()
+        status.config(text="Downloading mod and required dependencies...")
+        def work():
             try:
-                filename = install_modrinth_project(
-                    hit["project_id"], version_box.get(), loader_box.get(),
-                    os.path.join(GAME, "mods"))
+                filename = install_modrinth_project(hit["project_id"], v, l, os.path.join(instance_dir(v),"mods"))
                 root.after(0, lambda: status.config(text="Installed: " + filename))
-                root.after(0, lambda: messagebox.showinfo(
-                    "NKLauncher", "Mod installed successfully!"))
-            except Exception as error:
-                root.after(0, lambda: status.config(text=f"Install failed: {error}"))
-                root.after(0, lambda: messagebox.showerror("Mod install error", str(error)))
-            finally:
-                root.after(0, lambda: install_btn.config(state="normal"))
+            except Exception as e:
+                root.after(0, lambda: status.config(text=f"Install failed: {e}"))
+        threading.Thread(target=work, daemon=True).start()
 
-        threading.Thread(target=worker, daemon=True).start()
-
-    buttons = tk.Frame(content, bg=BG)
-    buttons.pack(fill="x", pady=7)
-    search_btn = tk.Button(buttons, text="⌕ SEARCH MODRINTH", command=search,
-        bg=CYAN, fg="#071018", relief="flat", padx=16, pady=10)
-    search_btn.pack(side="left", padx=(0, 8))
-    install_btn = tk.Button(buttons, text="⬇ INSTALL SELECTED", command=install,
-        bg="#20394c", fg=WHITE, relief="flat", padx=16, pady=10)
-    install_btn.pack(side="left", padx=(0, 8))
+    buttons = tk.Frame(content, bg=BG); buttons.pack(fill="x", pady=7)
+    tk.Button(buttons,text="SEARCH MODRINTH",command=search,bg=CYAN,fg="#071018",relief="flat",padx=12,pady=9).pack(side="left",padx=4)
+    tk.Button(buttons,text="INSTALL SELECTED",command=install,bg=CARD,fg=WHITE,relief="flat",padx=12,pady=9).pack(side="left",padx=4)
 
     def import_jar():
-        path = filedialog.askopenfilename(filetypes=[("Minecraft mods", "*.jar")])
+        path = filedialog.askopenfilename(filetypes=[("Minecraft mods","*.jar")])
         if path:
-            folder = os.path.join(GAME, "mods")
-            os.makedirs(folder, exist_ok=True)
-            shutil.copy2(path, os.path.join(folder, os.path.basename(path)))
+            folder = os.path.join(instance_dir(version.get()),"mods")
+            os.makedirs(folder,exist_ok=True)
+            shutil.copy2(path,os.path.join(folder,os.path.basename(path)))
             status.config(text="Imported " + os.path.basename(path))
-
-    tk.Button(buttons, text="＋ IMPORT .JAR", command=import_jar,
-        bg=CARD, fg=WHITE, relief="flat", padx=16, pady=10).pack(side="right")
+    tk.Button(buttons,text="IMPORT .JAR",command=import_jar,bg=CARD,fg=WHITE,relief="flat",padx=12,pady=9).pack(side="right")
 
 def skins():
     clear()
-    heading("SKIN STUDIO", "Import your offline skin images.")
+    heading("SKIN STUDIO", "Your imported Minecraft PNG skins appear here.")
+    folder = os.path.join(USER_DATA,"skins")
+    os.makedirs(folder,exist_ok=True)
+    gallery = tk.Frame(content,bg=BG); gallery.pack(fill="both",expand=True)
+    previews = []
+    def refresh():
+        for w in gallery.winfo_children(): w.destroy()
+        previews.clear()
+        files = sorted(x for x in os.listdir(folder) if x.lower().endswith(".png"))
+        if not files:
+            tk.Label(gallery,text="No skins imported yet.",bg=BG,fg=MUTED).pack(anchor="w")
+        for filename in files:
+            row = tk.Frame(gallery,bg=CARD,padx=8,pady=8); row.pack(fill="x",pady=4)
+            try:
+                image = tk.PhotoImage(file=os.path.join(folder,filename))
+                previews.append(image)
+                tk.Label(row,image=image,bg=CARD).pack(side="left",padx=8)
+            except Exception: pass
+            tk.Label(row,text=filename,bg=CARD,fg=WHITE).pack(side="left")
+            def remove(f=filename):
+                if messagebox.askyesno("Delete skin",f"Delete {f}?"):
+                    os.remove(os.path.join(folder,f)); refresh()
+            tk.Button(row,text="REMOVE",command=remove,bg="#3a2630",fg=WHITE,relief="flat").pack(side="right")
     def add():
-        p = filedialog.askopenfilename(
-            filetypes=[("PNG images", "*.png")])
-        if p:
-            os.makedirs(os.path.join(USER_DATA, "skins"), exist_ok=True)
-            shutil.copy2(p, os.path.join(USER_DATA, "skins",
-                                         os.path.basename(p)))
-            messagebox.showinfo("NKLauncher", "Skin imported!")
-    tk.Button(content, text="+  IMPORT SKIN (.PNG)",
-              command=add, bg=CYAN, fg="#071018",
-              relief="flat", padx=20, pady=12).pack(anchor="w")
+        path = filedialog.askopenfilename(filetypes=[("PNG skin","*.png")])
+        if not path: return
+        try:
+            from PIL import Image
+            with Image.open(path) as im:
+                if im.format != "PNG" or im.size not in ((64,64),(64,32),(128,128),(128,64)):
+                    raise ValueError("Use a Minecraft skin PNG sized 64x64, 64x32, 128x128 or 128x64.")
+            shutil.copy2(path,os.path.join(folder,os.path.basename(path)))
+            refresh()
+        except Exception as e: messagebox.showerror("Skin import",str(e))
+    tk.Button(content,text="+ IMPORT SKIN PNG",command=add,bg=CYAN,fg="#071018",relief="flat",padx=16,pady=9).pack(anchor="w",pady=8)
+    refresh()
 
 def settings():
     clear()

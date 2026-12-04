@@ -23,7 +23,7 @@ Version: $VERSION
 Section: games
 Priority: optional
 Architecture: all
-Depends: python3 (>= 3.10), python3-tk, openjdk-21-jre
+Depends: python3 (>= 3.10), python3-tk, default-jre
 Maintainer: NKLauncher
 Description: NKLauncher Minecraft launcher
 EOF
