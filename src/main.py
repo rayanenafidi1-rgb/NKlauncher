@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import os, threading, uuid, subprocess, shutil, re
-from modpack import install_client_pack
+from modpack import install_client_pack, search_modrinth, install_modrinth_project
 import sys
 APP_DIR = getattr(sys, "_MEIPASS",
                   os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -105,7 +105,7 @@ def home():
 
     tk.Label(form, text="VERSION", fg=MUTED,
              bg=PANEL).grid(row=0, column=1, sticky="w")
-    versions = ttk.Combobox(form, values=["1.21.1"],
+    versions = ttk.Combobox(form, values=["1.21.1", "1.20.6", "1.20.4", "1.20.1", "1.19.4", "1.18.2", "1.17.1", "1.16.5", "1.12.2", "1.8.9"],
                                state="readonly", width=18)
     versions.set("1.21.1")
     versions.grid(row=1, column=1, ipady=7)
@@ -140,24 +140,33 @@ def home():
                 }
                 java_path = shutil.which("java")
                 if not java_path:
-                    raise RuntimeError("Java 21 is required. Install OpenJDK 21 first.")
+                    raise RuntimeError("Java is not installed. Install a Java runtime compatible with this Minecraft version.")
                 java_info = subprocess.run(
                     [java_path, "-version"], capture_output=True, text=True
                 )
                 java_text = java_info.stdout + java_info.stderr
                 match = re.search(r'version "(\\d+)', java_text)
-                if not match or int(match.group(1)) < 21:
-                    raise RuntimeError("Minecraft 1.21.1 requires Java 21 or newer.")
+                installed_java = int(match.group(1)) if match else 0
+                parts = tuple(int(x) for x in ver.split("."))
+                if parts[1] <= 16:
+                    required_java = 8
+                elif parts[1] == 17:
+                    required_java = 16
+                elif parts[1] == 18 or parts[1] == 19:
+                    required_java = 17
+                elif parts[1] == 20 and (len(parts) < 3 or parts[2] < 5):
+                    required_java = 17
+                else:
+                    required_java = 21
+                if installed_java < required_java:
+                    raise RuntimeError(
+                        f"Minecraft {ver} needs Java {required_java} or newer. "
+                        f"Your current Java is {installed_java}."
+                    )
 
                 status.config(text="INSTALLING FABRIC...")
                 fabric = mc.mod_loader.get_mod_loader("fabric")
                 profile = fabric.install(ver, GAME, callback=callback)
-                install_client_pack(
-                    GAME,
-                    lambda message: root.after(
-                        0, lambda m=message: status.config(text=m.upper())
-                    )
-                )
 
                 options = {
                     "username": player,
@@ -206,55 +215,118 @@ def home():
 
 def mods():
     clear()
-    heading("MOD CENTER", "Manage your Minecraft modifications.")
-    def add():
-        p = filedialog.askopenfilename(
-            filetypes=[("Minecraft mods", "*.jar")])
-        if p:
-            os.makedirs(os.path.join(GAME, "mods"), exist_ok=True)
-            shutil.copy2(p, os.path.join(GAME, "mods",
-                                         os.path.basename(p)))
-            messagebox.showinfo("NKLauncher", "Mod imported!")
-    def install_pack():
-        install_button.config(state="disabled")
-        def task():
+    heading("MODRINTH MOD CENTER", "Discover and install compatible Minecraft mods.")
+    bar = tk.Frame(content, bg=BG)
+    bar.pack(fill="x", pady=(0, 12))
+
+    search_entry = tk.Entry(bar, bg=CARD, fg=WHITE, insertbackground=WHITE,
+                            relief="flat", font=("Arial", 12), width=30)
+    search_entry.pack(side="left", ipady=9, padx=(0, 8))
+    search_entry.insert(0, "Search Modrinth...")
+
+    version_box = ttk.Combobox(bar, state="readonly", width=11,
+        values=["1.21.1", "1.20.6", "1.20.4", "1.20.1", "1.19.4",
+                "1.18.2", "1.17.1", "1.16.5", "1.12.2", "1.8.9"])
+    version_box.set("1.21.1")
+    version_box.pack(side="left", padx=4)
+
+    loader_box = ttk.Combobox(bar, state="readonly", width=11,
+        values=["fabric", "forge", "neoforge", "quilt"])
+    loader_box.set("fabric")
+    loader_box.pack(side="left", padx=4)
+
+    panel = tk.Frame(content, bg=PANEL, padx=8, pady=8)
+    panel.pack(fill="both", expand=True)
+    table = ttk.Treeview(panel, columns=("name", "description"),
+                         show="headings", height=12)
+    table.heading("name", text="MOD")
+    table.heading("description", text="DESCRIPTION")
+    table.column("name", width=190)
+    table.column("description", width=530)
+    scroll = ttk.Scrollbar(panel, orient="vertical", command=table.yview)
+    table.configure(yscrollcommand=scroll.set)
+    table.pack(side="left", fill="both", expand=True)
+    scroll.pack(side="right", fill="y")
+
+    status = tk.Label(content, text="Search Modrinth to find mods.",
+                      fg=MUTED, bg=BG, anchor="w")
+    status.pack(fill="x", pady=7)
+    results = {}
+
+    def search():
+        term = search_entry.get().strip()
+        if not term or term == "Search Modrinth...":
+            status.config(text="Enter a mod name first.")
+            return
+        search_btn.config(state="disabled")
+        status.config(text="Searching Modrinth...")
+        table.delete(*table.get_children())
+        results.clear()
+
+        def worker():
             try:
-                fabric = mc.mod_loader.get_mod_loader("fabric")
-                fabric.install("1.21.1", GAME)
-                result = install_client_pack(
-                    GAME,
-                    lambda message: root.after(
-                        0, lambda m=message: pack_status.config(text=m)
-                    )
-                )
-                root.after(0, lambda: messagebox.showinfo(
-                    "NKLauncher",
-                    "Fabric and the NK 1.21.1 pack are installed!\\n"
-                    "Faithful 32x is in Resource Packs; enable it in Minecraft Options."
-                ))
-                root.after(0, lambda: pack_status.config(text="PACK INSTALLED"))
+                hits = search_modrinth(term, version_box.get(), loader_box.get())
+                def show():
+                    for hit in hits:
+                        item = table.insert("", "end", values=(
+                            hit.get("title", "Unknown mod"),
+                            (hit.get("description") or "")[:180]))
+                        results[item] = hit
+                    status.config(text=f"{len(hits)} compatible mods found.")
+                    if not hits:
+                        status.config(text="No matching mods. Try another version or loader.")
+                root.after(0, show)
             except Exception as error:
-                root.after(0, lambda: messagebox.showerror("Pack install error", str(error)))
-                root.after(0, lambda: pack_status.config(text="INSTALL FAILED"))
+                root.after(0, lambda: status.config(text=f"Search failed: {error}"))
             finally:
-                root.after(0, lambda: install_button.config(state="normal"))
+                root.after(0, lambda: search_btn.config(state="normal"))
 
-        threading.Thread(target=task, daemon=True).start()
+        threading.Thread(target=worker, daemon=True).start()
 
-    install_button = tk.Button(
-        content, text="⬇  INSTALL NK 1.21.1 FABRIC PACK",
-        command=install_pack, bg=CYAN, fg="#071018",
-        relief="flat", padx=20, pady=12
-    )
-    install_button.pack(anchor="w", pady=(0, 12))
-    tk.Button(content, text="+  IMPORT MOD (.JAR)",
-              command=add, bg=CYAN, fg="#071018",
-              relief="flat", padx=20, pady=12).pack(anchor="w")
-    pack_status = tk.Label(
-        content, text="Includes Fabric API, Sodium, Lithium, FerriteCore, Entity Culling, Mod Menu and Faithful 32x.",
-        fg=MUTED, bg=BG, wraplength=650, justify="left"
-    )
-    pack_status.pack(anchor="w", pady=15)
+    def install():
+        selected = table.selection()
+        if not selected or selected[0] not in results:
+            status.config(text="Select a mod first.")
+            return
+        hit = results[selected[0]]
+        install_btn.config(state="disabled")
+        status.config(text="Downloading " + hit.get("title", "mod") + "...")
+
+        def worker():
+            try:
+                filename = install_modrinth_project(
+                    hit["project_id"], version_box.get(), loader_box.get(),
+                    os.path.join(GAME, "mods"))
+                root.after(0, lambda: status.config(text="Installed: " + filename))
+                root.after(0, lambda: messagebox.showinfo(
+                    "NKLauncher", "Mod installed successfully!"))
+            except Exception as error:
+                root.after(0, lambda: status.config(text=f"Install failed: {error}"))
+                root.after(0, lambda: messagebox.showerror("Mod install error", str(error)))
+            finally:
+                root.after(0, lambda: install_btn.config(state="normal"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    buttons = tk.Frame(content, bg=BG)
+    buttons.pack(fill="x", pady=7)
+    search_btn = tk.Button(buttons, text="⌕ SEARCH MODRINTH", command=search,
+        bg=CYAN, fg="#071018", relief="flat", padx=16, pady=10)
+    search_btn.pack(side="left", padx=(0, 8))
+    install_btn = tk.Button(buttons, text="⬇ INSTALL SELECTED", command=install,
+        bg="#20394c", fg=WHITE, relief="flat", padx=16, pady=10)
+    install_btn.pack(side="left", padx=(0, 8))
+
+    def import_jar():
+        path = filedialog.askopenfilename(filetypes=[("Minecraft mods", "*.jar")])
+        if path:
+            folder = os.path.join(GAME, "mods")
+            os.makedirs(folder, exist_ok=True)
+            shutil.copy2(path, os.path.join(folder, os.path.basename(path)))
+            status.config(text="Imported " + os.path.basename(path))
+
+    tk.Button(buttons, text="＋ IMPORT .JAR", command=import_jar,
+        bg=CARD, fg=WHITE, relief="flat", padx=16, pady=10).pack(side="right")
 
 def skins():
     clear()
