@@ -1,4 +1,5 @@
-name: NKLauncher builds
+
+name: NKLauncher 2.0.0 installers
 
 on:
   push:
@@ -6,34 +7,100 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-
-      - name: Build EXE
+      - name: Build application
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name NKLauncher --icon assets/icon.ico --add-data "assets/icon.png;assets" --collect-all minecraft_launcher_lib src/main.py
-
-      - name: Upload EXE
+          pyinstaller --noconfirm --clean --onedir --windowed --name NKLauncher --icon assets/icon.ico --add-data "assets/icon.png;assets" --collect-all minecraft_launcher_lib src/main.py
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
+      - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: NKLauncher-Windows
-          path: dist/NKLauncher.exe
+          name: NKLauncher-Windows-Setup
+          path: dist/NKLauncher-Setup.exe
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build Debian package
+        run: |
+          set -eux
+          PKG="$RUNNER_TEMP/nklauncher-pkg"
+          mkdir -p "$PKG/DEBIAN" "$PKG/opt/nklauncher/src" "$PKG/opt/nklauncher/assets" "$PKG/opt/nklauncher/vendor" "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/256x256/apps" "$PKG/usr/bin" dist
+          python -m pip install --target "$PKG/opt/nklauncher/vendor" "minecraft-launcher-lib==8.0"
+          cp src/main.py "$PKG/opt/nklauncher/src/main.py"
+          cp assets/icon.png "$PKG/opt/nklauncher/assets/icon.png"
+          cp assets/icon.png "$PKG/usr/share/icons/hicolor/256x256/apps/nklauncher.png"
+          cat > "$PKG/usr/bin/nklauncher" <<'EOF'
+          #!/bin/sh
+          exec /usr/bin/python3 /opt/nklauncher/src/main.py "$@"
+          EOF
+          chmod 755 "$PKG/usr/bin/nklauncher"
+          cat > "$PKG/usr/share/applications/nklauncher.desktop" <<'EOF'
+          [Desktop Entry]
+          Name=NKLauncher
+          Comment=Offline Minecraft launcher
+          Exec=nklauncher
+          Icon=nklauncher
+          Terminal=false
+          Type=Application
+          Categories=Game;
+          EOF
+          cat > "$PKG/DEBIAN/control" <<'EOF'
+          Package: nklauncher
+          Version: 2.0.0
+          Section: games
+          Priority: optional
+          Architecture: all
+          Depends: python3 (>= 3.10), python3-tk, default-jre | java-runtime
+          Maintainer: NKLauncher
+          Description: NKLauncher offline Minecraft launcher
+           Desktop launcher for local offline Minecraft profiles.
+          EOF
+          dpkg-deb --root-owner-group --build "$PKG" dist/NKLauncher-Setup.deb
+      - name: Upload Linux installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: NKLauncher-Linux-Setup
+          path: dist/NKLauncher-Setup.deb
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: NKLauncher-*-Setup
+          path: release-assets
+          merge-multiple: true
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/NKLauncher.exe
+          name: NKLauncher 2.0.0
+          files: |
+            release-assets/NKLauncher-Setup.exe
+            release-assets/NKLauncher-Setup.deb
           generate_release_notes: true
