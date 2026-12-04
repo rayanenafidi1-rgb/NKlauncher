@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-import os, threading, uuid, subprocess, shutil
+import os, threading, uuid, subprocess, shutil, re
+from modpack import install_client_pack
 import sys
 APP_DIR = getattr(sys, "_MEIPASS",
                   os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -104,10 +105,8 @@ def home():
 
     tk.Label(form, text="VERSION", fg=MUTED,
              bg=PANEL).grid(row=0, column=1, sticky="w")
-    versions = ttk.Combobox(form, values=[
-        "1.21.1", "1.20.4", "1.19.4",
-        "1.16.5", "1.12.2", "1.8.9"
-    ], state="readonly", width=18)
+    versions = ttk.Combobox(form, values=["1.21.1"],
+                               state="readonly", width=18)
     versions.set("1.21.1")
     versions.grid(row=1, column=1, ipady=7)
 
@@ -139,18 +138,26 @@ def home():
                         0, lambda: progress.config(value=v)),
                     "setMax": lambda v: None
                 }
-                mc.install.install_minecraft_version(
-                    ver, GAME, callback=callback
+                java_path = shutil.which("java")
+                if not java_path:
+                    raise RuntimeError("Java 21 is required. Install OpenJDK 21 first.")
+                java_info = subprocess.run(
+                    [java_path, "-version"], capture_output=True, text=True
                 )
-                if ver in ("1.21.1",):
-                    java_path = "/usr/lib/jvm/java-21-openjdk-amd64/bin/java"
-                    ram = "1536M"
-                elif ver in ("1.20.4", "1.19.4"):
-                    java_path = "/usr/lib/jvm/java-17-openjdk-amd64/bin/java"
-                    ram = "1536M"
-                else:
-                    java_path = "/usr/lib/jvm/java-8-openjdk-amd64/bin/java"
-                    ram = "1024M"
+                java_text = java_info.stdout + java_info.stderr
+                match = re.search(r'version "(\\d+)', java_text)
+                if not match or int(match.group(1)) < 21:
+                    raise RuntimeError("Minecraft 1.21.1 requires Java 21 or newer.")
+
+                status.config(text="INSTALLING FABRIC...")
+                fabric = mc.mod_loader.get_mod_loader("fabric")
+                profile = fabric.install(ver, GAME, callback=callback)
+                install_client_pack(
+                    GAME,
+                    lambda message: root.after(
+                        0, lambda m=message: status.config(text=m.upper())
+                    )
+                )
 
                 options = {
                     "username": player,
@@ -161,10 +168,10 @@ def home():
                     "token": "0",
                     "gameDirectory": GAME,
                     "executablePath": java_path,
-                    "jvmArguments": ["-Xms256M", "-Xmx" + ram]
+                    "jvmArguments": ["-Xms256M", "-Xmx1536M"]
                 }
                 cmd = mc.command.get_minecraft_command(
-                    ver, GAME, options
+                    profile, GAME, options
                 )
                 subprocess.Popen(cmd, cwd=GAME)
                 root.after(0, lambda: status.config(
@@ -208,11 +215,46 @@ def mods():
             shutil.copy2(p, os.path.join(GAME, "mods",
                                          os.path.basename(p)))
             messagebox.showinfo("NKLauncher", "Mod imported!")
+    def install_pack():
+        install_button.config(state="disabled")
+        def task():
+            try:
+                fabric = mc.mod_loader.get_mod_loader("fabric")
+                fabric.install("1.21.1", GAME)
+                result = install_client_pack(
+                    GAME,
+                    lambda message: root.after(
+                        0, lambda m=message: pack_status.config(text=m)
+                    )
+                )
+                root.after(0, lambda: messagebox.showinfo(
+                    "NKLauncher",
+                    "Fabric and the NK 1.21.1 pack are installed!\\n"
+                    "Faithful 32x is in Resource Packs; enable it in Minecraft Options."
+                ))
+                root.after(0, lambda: pack_status.config(text="PACK INSTALLED"))
+            except Exception as error:
+                root.after(0, lambda: messagebox.showerror("Pack install error", str(error)))
+                root.after(0, lambda: pack_status.config(text="INSTALL FAILED"))
+            finally:
+                root.after(0, lambda: install_button.config(state="normal"))
+
+        threading.Thread(target=task, daemon=True).start()
+
+    install_button = tk.Button(
+        content, text="⬇  INSTALL NK 1.21.1 FABRIC PACK",
+        command=install_pack, bg=CYAN, fg="#071018",
+        relief="flat", padx=20, pady=12
+    )
+    install_button.pack(anchor="w", pady=(0, 12))
     tk.Button(content, text="+  IMPORT MOD (.JAR)",
               command=add, bg=CYAN, fg="#071018",
               relief="flat", padx=20, pady=12).pack(anchor="w")
-    tk.Label(content, text="Mods are copied into your .minecraft/mods folder.",
-             fg=MUTED, bg=BG).pack(anchor="w", pady=15)
+    pack_status = tk.Label(
+        content, text="Includes Fabric API, Sodium, Lithium, FerriteCore, Entity Culling, Mod Menu and Faithful 32x.",
+        fg=MUTED, bg=BG, wraplength=650, justify="left"
+    )
+    pack_status.pack(anchor="w", pady=15)
 
 def skins():
     clear()
@@ -222,7 +264,7 @@ def skins():
             filetypes=[("PNG images", "*.png")])
         if p:
             os.makedirs(os.path.join(USER_DATA, "skins"), exist_ok=True)
-            shutil.copy2(p, os.path.join(BASE, "skins",
+            shutil.copy2(p, os.path.join(USER_DATA, "skins",
                                          os.path.basename(p)))
             messagebox.showinfo("NKLauncher", "Skin imported!")
     tk.Button(content, text="+  IMPORT SKIN (.PNG)",
@@ -236,7 +278,7 @@ def settings():
     c.pack(fill="x", pady=8)
     c = card(content, "ACCOUNT MODE", "Offline local player")
     c.pack(fill="x", pady=8)
-    c = card(content, "LAUNCHER VERSION", "NKLauncher 1.0")
+    c = card(content, "LAUNCHER VERSION", "NKLauncher 2.5.0")
     c.pack(fill="x", pady=8)
 
 pages = {"HOME": home, "MODS": mods, "SKINS": skins,

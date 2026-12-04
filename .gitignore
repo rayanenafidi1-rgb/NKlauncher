@@ -1,0 +1,8 @@
+/build/
+/dist/
+/backup/
+/venv/
+__pycache__/
+*.pyc
+*.download
+src/main.py.backup-*
