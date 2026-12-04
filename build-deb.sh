@@ -2,7 +2,7 @@
 set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 PKG="$ROOT/build/naklauncher"
-VERSION="2.9.0"
+VERSION="1.25.0"
 
 rm -rf "$PKG"
 mkdir -p "$PKG/DEBIAN" "$PKG/opt/naklauncher/src" \

@@ -50,7 +50,7 @@ WHITE = "#edf7ff"
 MUTED = "#8193a8"
 
 root = tk.Tk()
-root.title("NKLauncher")
+root.title("NKLauncher 1.25.0")
 root.geometry("1050x680")
 root.minsize(900, 600)
 root.configure(bg=BG)

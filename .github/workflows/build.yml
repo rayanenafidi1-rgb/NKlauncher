@@ -1,4 +1,4 @@
-name: NKLauncher 2.5.0 Release
+name: NKLauncher 1.25.0 Release
 on:
   push:
     branches: [main]
@@ -43,7 +43,7 @@ jobs:
           printf '#!/bin/sh\nexec /usr/bin/python3 /opt/naklauncher/src/main.py "$@"\n' > "$P/usr/bin/naklauncher"
           chmod 755 "$P/usr/bin/naklauncher"
           printf '[Desktop Entry]\nName=NKLauncher\nExec=naklauncher\nIcon=naklauncher\nTerminal=false\nType=Application\nCategories=Game;\n' > "$P/usr/share/applications/naklauncher.desktop"
-          printf 'Package: naklauncher\nVersion: 2.5.0\nSection: games\nPriority: optional\nArchitecture: all\nDepends: python3, python3-tk, default-jre\nMaintainer: NKLauncher\nDescription: NKLauncher Minecraft launcher\n' > "$P/DEBIAN/control"
+          printf 'Package: naklauncher\nVersion: 1.25.0\nSection: games\nPriority: optional\nArchitecture: all\nDepends: python3, python3-tk, default-jre\nMaintainer: NKLauncher\nDescription: NKLauncher Minecraft launcher\n' > "$P/DEBIAN/control"
           dpkg-deb --root-owner-group --build "$P" dist/NKLauncher-Setup.deb
       - uses: actions/upload-artifact@v4
         with:
@@ -61,7 +61,7 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          name: NKLauncher 2.5.0
+          name: NKLauncher 1.25.0
           files: |
             release-assets/NKLauncher-Setup.exe
             release-assets/NKLauncher-Setup.deb

@@ -1,6 +1,6 @@
 import hashlib, json, os, urllib.parse, urllib.request, zipfile
 API = "https://api.modrinth.com/v2"
-USER_AGENT = "NKLauncher/2.9.0"
+USER_AGENT = "NKLauncher/1.25.0"
 
 def get_json(url):
     req = urllib.request.Request(url,headers={"User-Agent":USER_AGENT})
